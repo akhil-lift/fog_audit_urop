@@ -1,0 +1,463 @@
+<title>FogAudit Block Lab</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: file bar on top, then two panels. Left = the data the edge device holds, right = who edits it and what the protocol does. */
+:root{
+  --bg:#f3f5f8; --panel:#ffffff; --fg:#1b2230; --muted:#667085; --line:#dde2ea; --soft:#eef1f6;
+  --accent:#2457d6; --accent-fg:#ffffff;
+  --ok:#1b7a4b; --ok-bg:#e2f4ea;
+  --warn:#9a5700; --warn-bg:#fdf0d5;
+  --bad:#b42318; --bad-bg:#fde8e6;
+  --code:#eceff5;
+  --sans:'Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#10141c; --panel:#171c26; --fg:#e7eaf1; --muted:#9aa3b5; --line:#2a3242; --soft:#1e2531;
+    --accent:#7fa3ff; --accent-fg:#0d1220;
+    --ok:#62d69b; --ok-bg:#16372a;
+    --warn:#f2b863; --warn-bg:#3a2d12;
+    --bad:#ff8e84; --bad-bg:#40201d;
+    --code:#0f131b; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#10141c; --panel:#171c26; --fg:#e7eaf1; --muted:#9aa3b5; --line:#2a3242; --soft:#1e2531;
+  --accent:#7fa3ff; --accent-fg:#0d1220;
+  --ok:#62d69b; --ok-bg:#16372a;
+  --warn:#f2b863; --warn-bg:#3a2d12;
+  --bad:#ff8e84; --bad-bg:#40201d;
+  --code:#0f131b; color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:14px;line-height:1.5;
+  padding-block:20px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1180px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+h1{font-size:20px;margin:0;font-weight:600;text-wrap:balance}
+h2{font-size:13px;margin:0;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+p{margin:0}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-visible,label:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.top{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between}
+.top p{color:var(--muted);max-width:60ch}
+.bar{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}
+.bar .grow{flex:1;min-width:160px;color:var(--muted)}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:7px 12px;font-weight:500}
+.btn:hover{background:var(--soft)}
+.btn.primary{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.sm{padding:4px 9px;font-size:12.5px}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+select,input[type=text]{font:inherit;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+.drop{border:1.5px dashed var(--line)}
+.drop.over{border-color:var(--accent);background:var(--soft)}
+.panels{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+@media (max-width:860px){.panels{grid-template-columns:1fr}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.panel header{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.panel header span{color:var(--muted);font-size:12.5px}
+/* block chips */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:6px}
+.chip{position:relative;border:1.5px solid var(--line);background:var(--panel);border-radius:8px;padding:7px 0;text-align:center;font-family:var(--mono);font-size:13px;font-weight:500}
+.chip:hover{background:var(--soft)}
+.chip.sel{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}
+.chip.modified{border-style:dashed;border-color:var(--warn);background:var(--warn-bg);color:var(--warn)}
+.chip.detected{border-color:var(--bad);background:var(--bad-bg);color:var(--bad)}
+.chip .mark{position:absolute;top:-6px;right:-4px;font-size:10px;line-height:1;padding:2px 4px;border-radius:99px;background:var(--bad);color:#fff}
+.chip .dot{position:absolute;left:4px;top:4px;width:6px;height:6px;border-radius:50%;background:var(--accent)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;border:1.5px solid var(--line);vertical-align:-2px;margin-right:5px}
+.legend .m{border:1.5px dashed var(--warn);background:var(--warn-bg)}
+.legend .d{border-color:var(--bad);background:var(--bad-bg)}
+.legend .u{border:0;width:7px;height:7px;border-radius:50%;background:var(--accent);margin-right:6px;vertical-align:1px}
+/* detail */
+.detail{border-top:1px solid var(--line);padding-top:14px;display:flex;flex-direction:column;gap:10px}
+.detail .hd{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
+.detail .hd strong{font-size:16px}
+.data{font-family:var(--mono);font-size:13px;background:var(--code);border-radius:8px;padding:12px;white-space:pre-wrap;word-break:break-word;min-height:3.2em;overflow-wrap:anywhere}
+.data.empty{color:var(--muted);font-style:italic}
+.meta{color:var(--muted);font-size:12.5px}
+details summary{cursor:pointer;color:var(--muted);font-size:12.5px}
+.sect{font-family:var(--mono);font-size:11.5px;color:var(--muted);word-break:break-all;margin-top:6px}
+/* right */
+.seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{border:0;background:var(--panel);padding:10px 8px;font-weight:600;text-align:left;display:flex;flex-direction:column;gap:2px}
+.seg button small{font-weight:400;color:var(--muted);font-size:12px}
+.seg button + button{border-left:1px solid var(--line)}
+.seg button[aria-pressed=true]{background:var(--accent);color:var(--accent-fg)}
+.seg button[aria-pressed=true] small{color:inherit;opacity:.85}
+.note{padding:10px 12px;border-radius:8px;background:var(--soft);font-size:13px}
+.note.warn{background:var(--warn-bg);color:var(--warn)}
+.note.bad{background:var(--bad-bg);color:var(--bad)}
+.note.ok{background:var(--ok-bg);color:var(--ok)}
+textarea{width:100%;min-height:110px;resize:vertical;font-family:var(--mono);font-size:13px;color:var(--fg);background:var(--code);border:1px solid var(--line);border-radius:8px;padding:10px}
+.row{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;font-size:12.5px;color:var(--muted)}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th,td{text-align:left;vertical-align:top;padding:7px 8px;border-top:1px solid var(--line)}
+th{color:var(--muted);font-weight:500;width:25%}
+td.hex{font-family:var(--mono);font-size:11.5px;word-break:break-all;overflow-wrap:anywhere}
+td.hex mark{background:var(--warn-bg);color:var(--warn);font-weight:600;border-radius:2px}
+.badge{display:inline-block;border-radius:99px;padding:1px 9px;font-size:12px;font-weight:600}
+.badge.ok{background:var(--ok-bg);color:var(--ok)}
+.badge.bad{background:var(--bad-bg);color:var(--bad)}
+.badge.warn{background:var(--warn-bg);color:var(--warn)}
+.audit{border-top:1px solid var(--line);padding-top:14px;display:flex;flex-direction:column;gap:10px}
+.ctl{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.ctl label{display:flex;gap:6px;align-items:center;color:var(--muted);font-size:12.5px}
+input[type=range]{accent-color:var(--accent)}
+.res{display:flex;flex-wrap:wrap;gap:6px}
+.res span{font-family:var(--mono);font-size:12px;border-radius:6px;padding:3px 8px;border:1px solid var(--line)}
+.res .p{background:var(--ok-bg);color:var(--ok);border-color:transparent}
+.res .f{background:var(--bad-bg);color:var(--bad);border-color:transparent;font-weight:600}
+.log{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;max-height:170px;overflow:auto;font-size:12.5px}
+.log li{padding:5px 8px;border-radius:6px;background:var(--soft)}
+.log li.bad{background:var(--bad-bg);color:var(--bad)}
+.log li.warn{background:var(--warn-bg);color:var(--warn)}
+.log li.ok{background:var(--ok-bg);color:var(--ok)}
+.log time{color:var(--muted);margin-right:6px;font-family:var(--mono);font-size:11.5px}
+.foot{color:var(--muted);font-size:12.5px;max-width:90ch}
+</style>
+
+<div class="wrap">
+  <div class="top">
+    <div>
+      <h1>FogAudit Block Lab</h1>
+      <p>Load a text file, look at its blocks, then edit one as the owner or as the edge device and audit it.</p>
+    </div>
+    <button class="btn" id="reset" type="button">Reset to original file</button>
+  </div>
+
+  <div class="bar drop" id="drop">
+    <label class="btn primary" for="file" style="cursor:pointer">Choose text file</label>
+    <input id="file" type="file" accept=".txt,.log,.csv,.md,text/*" hidden>
+    <button class="btn" id="sample" type="button">Use sample sensor log</button>
+    <label style="display:flex;gap:6px;align-items:center;color:var(--muted)">Sector size
+      <select id="sb"><option value="31">31 bytes (124-byte blocks)</option><option value="7">7 bytes (28-byte blocks)</option></select>
+    </label>
+    <span class="grow" id="fileinfo">Drop a file here, or pick one.</span>
+  </div>
+
+  <div class="panels">
+    <!-- LEFT: data only -->
+    <section class="panel" aria-label="Blocks stored at the edge device">
+      <header><h2>Blocks at the edge device</h2><span id="count"></span></header>
+      <div class="grid" id="grid" role="list"></div>
+      <div class="legend">
+        <span><i></i>matches the chain</span>
+        <span><i class="m"></i>changed, not audited yet</span>
+        <span><i class="d"></i>corruption detected</span>
+        <span><span class="u" style="display:inline-block"></span>updated by owner</span>
+      </div>
+      <div class="detail">
+        <div class="hd">
+          <strong id="dtitle">Block 1</strong>
+          <span>
+            <button class="btn sm" id="prev" type="button">Previous</button>
+            <button class="btn sm" id="next" type="button">Next</button>
+          </span>
+        </div>
+        <div class="meta" id="dmeta"></div>
+        <div class="data" id="ddata"></div>
+        <details><summary>Show the four sectors (field elements)</summary><div class="sect" id="dsect"></div></details>
+      </div>
+    </section>
+
+    <!-- RIGHT: modes, edit, protocol -->
+    <section class="panel" aria-label="Protocol">
+      <header><h2>Protocol</h2><span id="who"></span></header>
+      <div class="seg" role="group" aria-label="Who is editing">
+        <button type="button" id="m-owner" aria-pressed="true">Owner (root)<small>holds the secret key K</small></button>
+        <button type="button" id="m-edge" aria-pressed="false">Edge device<small>does not hold K</small></button>
+      </div>
+      <div class="note" id="modenote"></div>
+
+      <div>
+        <label for="edit" class="meta" id="editlabel">Edit block 1</label>
+        <textarea id="edit" spellcheck="false" aria-describedby="editcount"></textarea>
+        <div class="row"><span id="editcount"></span><button class="btn sm" id="repair" type="button" hidden>Repair from CSP copy</button></div>
+      </div>
+
+      <table aria-label="Registered and current tag for the selected block">
+        <tbody id="tags"></tbody>
+      </table>
+      <div class="note" id="tagnote"></div>
+
+      <div class="audit">
+        <h2>Audit</h2>
+        <div class="ctl">
+          <label>Seed <input type="text" id="seed" size="9" aria-label="Random seed"></label>
+          <label>Challenge <input type="range" id="pct" min="10" max="100" step="10" value="50"> <b id="pctv">50%</b></label>
+        </div>
+        <div class="ctl">
+          <button class="btn primary" id="check" type="button">Check random seed</button>
+          <button class="btn" id="rerun" type="button">Run with this seed</button>
+        </div>
+        <div class="res" id="res"></div>
+        <div class="note" id="audnote" hidden></div>
+      </div>
+
+      <div>
+        <h2 style="margin-bottom:6px">Event log</h2>
+        <ul class="log" id="log"></ul>
+      </div>
+    </section>
+  </div>
+
+  <p class="foot">What is real here: the tags are the algebraic signatures the Rust program computes (tag = K · (m0 + K·m1 + K²·m2 + K³·m3) over the BN254 field, key K generated in this page). What is simulated: the block hash is a simple field hash in place of Poseidon, and the audit compares against the registered values in place of a Groth16 proof. Nothing leaves your browser.</p>
+</div>
+
+<script>
+(function(){
+'use strict';
+var R = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
+var SECT = 4, MAXB = 256;
+var enc = new TextEncoder(), dec = new TextDecoder('utf-8');
+var $ = function(id){ return document.getElementById(id); };
+
+var SB = 31, B = 124, K = 0n, fileName = '', original = null, truncated = false;
+var archive = [], edge = [], chain = [], edgeTag = [], edgeHash = [], lastChange = [];
+var detected = new Set(), ownerEdited = new Set();
+var sel = 0, mode = 'owner', log = [], audit = null;
+
+var SAMPLE = [
+  'sensor-log edge-07 site=plant-3',
+  '2026-11-30 09:00:00 temp=21.4C hum=48% vib=0.02g',
+  '2026-11-30 09:00:10 temp=21.4C hum=48% vib=0.02g',
+  '2026-11-30 09:00:20 temp=21.5C hum=47% vib=0.03g',
+  '2026-11-30 09:00:30 temp=21.5C hum=47% vib=0.02g',
+  '2026-11-30 09:00:40 temp=21.7C hum=47% vib=0.09g ALERT door open',
+  '2026-11-30 09:00:50 temp=21.9C hum=46% vib=0.04g',
+  '2026-11-30 09:01:00 temp=22.0C hum=46% vib=0.02g',
+  '2026-11-30 09:01:10 temp=22.0C hum=46% vib=0.02g',
+  '2026-11-30 09:01:20 temp=22.1C hum=45% vib=0.02g',
+  '2026-11-30 09:01:30 temp=22.1C hum=45% vib=0.03g',
+  'end of segment, owner=client-01'
+].join('\n') + '\n';
+
+/* ---------- math ---------- */
+function leBig(u8, a, b){ var x = 0n; for (var i = b - 1; i >= a; i--) x = (x << 8n) | BigInt(u8[i]); return x; }
+function sectors(blk){ var m = []; for (var s = 0; s < SECT; s++) m.push(leBig(blk, s * SB, (s + 1) * SB)); return m; }
+function tagOf(blk){            // Horner, same as the circuit: tau = K * (m0 + K*(m1 + K*(m2 + K*m3)))
+  var m = sectors(blk), h = m[SECT - 1];
+  for (var j = SECT - 2; j >= 0; j--) h = (m[j] + K * h) % R;
+  return (K * h) % R;
+}
+function hashOf(blk){           // toy field hash, stands in for Poseidon
+  var m = sectors(blk), acc = 0n;
+  for (var j = 0; j < SECT; j++){ var x = (acc + m[j] + BigInt(j + 1)) % R; var x2 = x * x % R; var x4 = x2 * x2 % R; acc = x4 * x % R; }
+  return acc;
+}
+function hex(x){ return x.toString(16).padStart(64, '0'); }
+function randomK(){ var u = new Uint8Array(32); crypto.getRandomValues(u); return leBig(u, 0, 32) % R; }
+function xmur3(str){ var h = 1779033703 ^ str.length; for (var i = 0; i < str.length; i++){ h = Math.imul(h ^ str.charCodeAt(i), 3432918353); h = h << 13 | h >>> 19; } return function(){ h = Math.imul(h ^ h >>> 16, 2246822507); h = Math.imul(h ^ h >>> 13, 3266489909); return (h ^= h >>> 16) >>> 0; }; }
+function mulberry32(a){ return function(){ a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+/* ---------- data ---------- */
+function split(bytes){
+  var cap = B * MAXB; truncated = bytes.length > cap;
+  if (truncated) bytes = bytes.slice(0, cap);
+  var n = Math.max(1, Math.ceil(bytes.length / B)), out = [];
+  for (var i = 0; i < n; i++){ var b = new Uint8Array(B); b.set(bytes.subarray(i * B, (i + 1) * B)); out.push(b); }
+  return out;
+}
+function setEdge(i, blk){ edge[i] = blk; edgeTag[i] = hex(tagOf(blk)); edgeHash[i] = hex(hashOf(blk)); }
+function load(bytes, name){
+  original = bytes; fileName = name; K = randomK();
+  var bl = split(bytes);
+  archive = bl.map(function(b){ return b.slice(); });
+  edge = []; edgeTag = []; edgeHash = []; chain = []; lastChange = [];
+  bl.forEach(function(b, i){ setEdge(i, b.slice()); chain[i] = { hash: edgeHash[i], tag: edgeTag[i] }; });
+  detected.clear(); ownerEdited.clear(); sel = 0; audit = null; log = [];
+  addLog('info', 'Loaded ' + name + ': ' + bytes.length + ' bytes split into ' + bl.length + ' blocks of ' + B + ' bytes. The owner registered a hash and a tag for each block on the chain.');
+  $('seed').value = newSeed();
+  $('res').innerHTML = ''; $('audnote').hidden = true;
+  setEditor(); renderAll();
+}
+function newSeed(){ var u = new Uint8Array(3); crypto.getRandomValues(u); return Array.prototype.map.call(u, function(x){ return x.toString(16).padStart(2, '0'); }).join(''); }
+function status(i){
+  if (edgeTag[i] === chain[i].tag && edgeHash[i] === chain[i].hash) return 'ok';
+  return detected.has(i) ? 'detected' : 'modified';
+}
+function trimmed(blk){ var e = blk.length; while (e > 0 && blk[e - 1] === 0) e--; return e; }
+
+/* ---------- log ---------- */
+function addLog(kind, text, key){
+  var t = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  if (key && log[0] && log[0].key === key){ log[0].text = text; log[0].t = t; }
+  else log.unshift({ kind: kind, text: text, t: t, key: key || null });
+  if (log.length > 40) log.pop();
+  renderLog();
+}
+
+/* ---------- render ---------- */
+function renderAll(){ renderGrid(); renderDetail(); renderProtocol(); renderLog(); }
+function renderGrid(){
+  var g = $('grid'); g.textContent = '';
+  edge.forEach(function(_, i){
+    var s = status(i), b = document.createElement('button');
+    b.type = 'button'; b.setAttribute('role', 'listitem');
+    b.className = 'chip' + (i === sel ? ' sel' : '') + (s === 'modified' ? ' modified' : '') + (s === 'detected' ? ' detected' : '');
+    b.textContent = String(i + 1);
+    b.setAttribute('aria-label', 'Block ' + (i + 1) + (s === 'detected' ? ', corruption detected' : s === 'modified' ? ', changed, not audited yet' : ''));
+    if (ownerEdited.has(i) && s === 'ok'){ var d = document.createElement('span'); d.className = 'dot'; b.appendChild(d); }
+    if (s === 'detected'){ var m = document.createElement('span'); m.className = 'mark'; m.textContent = '!'; b.appendChild(m); }
+    b.addEventListener('click', function(){ sel = i; setEditor(); renderAll(); });
+    g.appendChild(b);
+  });
+  $('count').textContent = edge.length + ' blocks · ' + B + ' bytes each' + (truncated ? ' · file cut at ' + (B * MAXB) + ' bytes' : '');
+  $('fileinfo').textContent = fileName + ' · ' + original.length + ' bytes' + (truncated ? ' (only the first ' + (B * MAXB) + ' used)' : '');
+}
+function renderDetail(){
+  var blk = edge[sel], e = trimmed(blk);
+  $('dtitle').textContent = 'Block ' + (sel + 1) + ' of ' + edge.length;
+  $('dmeta').textContent = 'File bytes ' + (sel * B) + ' to ' + (sel * B + B - 1) + (e < B ? ' · ' + (B - e) + ' unused bytes at the end are zeros' : '');
+  var d = $('ddata');
+  if (e === 0){ d.textContent = '(empty block, all zeros)'; d.className = 'data empty'; }
+  else { d.textContent = dec.decode(blk.subarray(0, e)); d.className = 'data'; }
+  var m = sectors(blk);
+  $('dsect').innerHTML = '';
+  m.forEach(function(v, i){ var p = document.createElement('div'); p.textContent = 's' + i + ' = 0x' + v.toString(16).padStart(SB * 2, '0'); $('dsect').appendChild(p); });
+  $('prev').disabled = sel === 0; $('next').disabled = sel === edge.length - 1;
+}
+function hexCell(td, shown, ref){
+  td.className = 'hex'; td.textContent = '';
+  for (var i = 0; i < shown.length; i++){
+    if (ref && shown[i] !== ref[i]){ var m = document.createElement('mark'); m.textContent = shown[i]; td.appendChild(m); }
+    else td.appendChild(document.createTextNode(shown[i]));
+  }
+}
+function diffCount(a, b){ var n = 0; for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) n++; return n; }
+function renderProtocol(){
+  var owner = mode === 'owner';
+  $('m-owner').setAttribute('aria-pressed', owner); $('m-edge').setAttribute('aria-pressed', !owner);
+  $('who').textContent = owner ? 'Acting as the owner' : 'Acting as the edge device';
+  var mn = $('modenote');
+  mn.className = 'note' + (owner ? '' : ' warn');
+  mn.textContent = owner
+    ? 'Your edits are legitimate. The new data goes to the edge device and the CSP copy, and the tag bits are recomputed with the secret key K and registered on the chain again, so audits still pass.'
+    : 'Your edits are not authorised. The edge device cannot compute a matching tag because it does not hold K, so the chain keeps the old tag and the audit will fail for this block.';
+  $('editlabel').textContent = 'Edit block ' + (sel + 1) + (owner ? ' as owner' : ' as edge device');
+  $('repair').hidden = owner || edge[sel].some(function(v, k){ return v !== archive[sel][k]; }) === false;
+  var tb = $('tags'); tb.textContent = '';
+  function row(label, cells){ var tr = document.createElement('tr'); var th = document.createElement('th'); th.textContent = label; tr.appendChild(th); cells(tr); tb.appendChild(tr); }
+  var c = chain[sel], ok = edgeTag[sel] === c.tag && edgeHash[sel] === c.hash;
+  row('Chain: hash', function(tr){ var td = document.createElement('td'); td.className = 'hex'; td.textContent = c.hash; tr.appendChild(td); });
+  row('Chain: tag', function(tr){
+    var td = document.createElement('td');
+    var lc = lastChange[sel];
+    hexCell(td, c.tag, lc ? lc.from : null);
+    if (lc){ var s = document.createElement('div'); s.className = 'meta'; s.style.fontFamily = 'var(--sans)'; s.textContent = 'Owner update: ' + diffCount(c.tag, lc.from) + ' of 64 hex digits changed (highlighted)'; td.appendChild(s); }
+    tr.appendChild(td);
+  });
+  row('Edge copy: hash', function(tr){ var td = document.createElement('td'); hexCell(td, edgeHash[sel], c.hash); tr.appendChild(td); });
+  row('Edge copy: tag', function(tr){ var td = document.createElement('td'); hexCell(td, edgeTag[sel], c.tag); tr.appendChild(td); });
+  var tn = $('tagnote');
+  if (ok){
+    tn.className = 'note ok';
+    tn.textContent = 'Block ' + (sel + 1) + ': the edge copy matches the registered hash and tag.';
+  } else {
+    var st = status(sel), n = diffCount(edgeTag[sel], c.tag);
+    tn.className = 'note ' + (st === 'detected' ? 'bad' : 'warn');
+    tn.textContent = st === 'detected'
+      ? 'Block ' + (sel + 1) + ': corruption detected. The edge copy has a different tag (' + n + ' of 64 hex digits differ), so no valid proof exists.'
+      : 'Block ' + (sel + 1) + ' was modified at the edge: its tag differs in ' + n + ' of 64 hex digits from the registered one. The verifier does not know yet; an audit that challenges this block will catch it.';
+  }
+}
+function renderLog(){
+  var ul = $('log'); ul.textContent = '';
+  log.forEach(function(l){ var li = document.createElement('li'); li.className = l.kind === 'info' ? '' : l.kind; var t = document.createElement('time'); t.textContent = l.t; li.appendChild(t); li.appendChild(document.createTextNode(l.text)); ul.appendChild(li); });
+}
+function setEditor(){
+  var blk = edge[sel], e = trimmed(blk);
+  $('edit').value = dec.decode(blk.subarray(0, e));
+  updateCount();
+}
+function updateCount(){ var n = enc.encode($('edit').value).length; $('editcount').textContent = n + ' of ' + B + ' bytes used' + (n >= B ? ' (block is full: delete or replace characters, the block size is fixed)' : ''); }
+
+/* ---------- editing ---------- */
+$('edit').addEventListener('input', function(){
+  var ta = $('edit'), bytes = enc.encode(ta.value);
+  if (bytes.length > B){ var arr = Array.from(ta.value); while (enc.encode(arr.join('')).length > B) arr.pop(); ta.value = arr.join(''); bytes = enc.encode(ta.value); }
+  updateCount();
+  var blk = new Uint8Array(B); blk.set(bytes);
+  var before = chain[sel].tag;
+  setEdge(sel, blk);
+  if (mode === 'owner'){
+    archive[sel] = blk.slice();
+    chain[sel] = { hash: edgeHash[sel], tag: edgeTag[sel] };
+    lastChange[sel] = { from: before, to: edgeTag[sel] };
+    ownerEdited.add(sel); detected.delete(sel);
+    addLog('ok', 'Owner edited block ' + (sel + 1) + ' and registered a new tag (' + diffCount(edgeTag[sel], before) + ' of 64 hex digits changed).', 'o' + sel);
+  } else {
+    var same = edgeTag[sel] === chain[sel].tag && edgeHash[sel] === chain[sel].hash;
+    if (same) detected.delete(sel);
+    addLog(same ? 'info' : 'warn', same ? 'Edge copy of block ' + (sel + 1) + ' is back to the registered content.' : 'Edge device changed block ' + (sel + 1) + ' without the owner. The chain still holds the old tag.', 'e' + sel);
+  }
+  renderGrid(); renderDetail(); renderProtocol();
+});
+$('repair').addEventListener('click', function(){
+  setEdge(sel, archive[sel].slice()); detected.delete(sel);
+  addLog('ok', 'Block ' + (sel + 1) + ' repaired from the CSP archive copy.');
+  setEditor(); renderAll();
+});
+$('m-owner').addEventListener('click', function(){ mode = 'owner'; renderProtocol(); });
+$('m-edge').addEventListener('click', function(){ mode = 'edge'; renderProtocol(); });
+$('prev').addEventListener('click', function(){ if (sel > 0){ sel--; setEditor(); renderAll(); } });
+$('next').addEventListener('click', function(){ if (sel < edge.length - 1){ sel++; setEditor(); renderAll(); } });
+
+/* ---------- audit ---------- */
+$('pct').addEventListener('input', function(){ $('pctv').textContent = $('pct').value + '%'; });
+function runAudit(seed){
+  var n = edge.length, pct = +$('pct').value, k = Math.max(1, Math.min(n, Math.round(n * pct / 100)));
+  var rnd = mulberry32(xmur3(seed)());
+  var idx = []; for (var i = 0; i < n; i++) idx.push(i);
+  for (var a = n - 1; a > 0; a--){ var j = Math.floor(rnd() * (a + 1)); var t = idx[a]; idx[a] = idx[j]; idx[j] = t; }
+  var ch = idx.slice(0, k).sort(function(x, y){ return x - y; });
+  var results = ch.map(function(i){ return { i: i, pass: edgeTag[i] === chain[i].tag && edgeHash[i] === chain[i].hash }; });
+  var failed = results.filter(function(r){ return !r.pass; }).map(function(r){ return r.i; });
+  failed.forEach(function(i){ detected.add(i); });
+  var hidden = 0;
+  for (var q = 0; q < n; q++) if (ch.indexOf(q) < 0 && status(q) === 'modified') hidden++;
+  var res = $('res'); res.textContent = '';
+  results.forEach(function(r){ var s = document.createElement('span'); s.className = r.pass ? 'p' : 'f'; s.textContent = 'Block ' + (r.i + 1) + (r.pass ? (ownerEdited.has(r.i) ? ' replaced by owner, new tag, proof valid' : ' proof valid') : ' NO valid proof'); res.appendChild(s); });
+  var upd = ch.filter(function(i){ return ownerEdited.has(i) && edgeTag[i] === chain[i].tag; });
+  var an = $('audnote'); an.hidden = false;
+  var head = 'Seed ' + seed + ' challenged ' + k + ' of ' + n + ' blocks (' + ch.map(function(x){ return x + 1; }).join(', ') + '). ';
+  if (failed.length){
+    an.className = 'note bad';
+    an.textContent = head + 'Corruption detected in block' + (failed.length > 1 ? 's ' : ' ') + failed.map(function(x){ return x + 1; }).join(', ') + ': the edge device could not prove it still holds what was registered, so the SLA is broken.' + (hidden ? ' ' + hidden + ' other modified block(s) were not challenged this round.' : '');
+    addLog('bad', 'Audit with seed ' + seed + ': corruption detected in block ' + failed.map(function(x){ return x + 1; }).join(', ') + '.');
+  } else if (hidden){
+    an.className = 'note warn';
+    an.textContent = head + 'All challenged blocks passed, but the edge device did change ' + hidden + ' block(s) that were not challenged. One round only catches a single bad block with probability ' + k + '/' + n + '. Try another seed or raise the challenge percentage.';
+    addLog('warn', 'Audit with seed ' + seed + ': passed, but ' + hidden + ' modified block(s) were not challenged.');
+  } else {
+    an.className = 'note ok';
+    an.textContent = head + 'All challenged blocks passed: the edge device holds exactly what the owner registered.' + (upd.length ? ' Block' + (upd.length > 1 ? 's ' : ' ') + upd.map(function(x){ return x + 1; }).join(', ') + ' (replaced by the owner) pass because their tags were re-registered with the new data.' : '');
+    addLog('ok', 'Audit with seed ' + seed + ': all ' + k + ' challenged blocks passed.');
+  }
+  renderGrid(); renderProtocol();
+}
+$('check').addEventListener('click', function(){ var s = newSeed(); $('seed').value = s; runAudit(s); });
+$('rerun').addEventListener('click', function(){ var s = $('seed').value.trim() || newSeed(); $('seed').value = s; runAudit(s); });
+
+/* ---------- loading files ---------- */
+function loadFile(f){
+  var r = new FileReader();
+  r.onload = function(){ load(new Uint8Array(r.result), f.name); };
+  r.readAsArrayBuffer(f);
+}
+$('file').addEventListener('change', function(e){ if (e.target.files[0]) loadFile(e.target.files[0]); });
+$('sample').addEventListener('click', function(){ load(enc.encode(SAMPLE), 'sensor_log.txt'); });
+$('reset').addEventListener('click', function(){ if (original) load(original, fileName); });
+$('sb').addEventListener('change', function(){ SB = +$('sb').value; B = SB * SECT; if (original) load(original, fileName); });
+var dz = $('drop');
+['dragenter', 'dragover'].forEach(function(ev){ dz.addEventListener(ev, function(e){ e.preventDefault(); dz.classList.add('over'); }); });
+['dragleave', 'drop'].forEach(function(ev){ dz.addEventListener(ev, function(e){ e.preventDefault(); dz.classList.remove('over'); }); });
+dz.addEventListener('drop', function(e){ var f = e.dataTransfer && e.dataTransfer.files[0]; if (f) loadFile(f); });
+
+load(enc.encode(SAMPLE), 'sensor_log.txt');
+})();
+</script>
