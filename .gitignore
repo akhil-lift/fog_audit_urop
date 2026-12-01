@@ -1,7 +1,6 @@
 target/
-zk/node_modules/
+node_modules/
 build/
+uploads/
 csp_storage/
 edge_storage/
-uploads/
-*.log
